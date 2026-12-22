@@ -34,8 +34,8 @@ export async function prepareImage(file: File): Promise<{ file: File; thumb?: st
     bitmap.close();
     const thumbBlob = await drawScaled(file, THUMB_EDGE, 0.7);
     const thumb = thumbBlob ? await toDataUrl(thumbBlob) : undefined;
-    // Animated GIFs would lose their animation, so they are sent as they are.
-    if (!tooBig || file.type === "image/gif") return { file, thumb };
+    // Claude reads only the first frame of a GIF, so a large one becomes a still JPEG.
+    if (!tooBig) return { file, thumb };
     const smaller = await drawScaled(file, MAX_IMAGE_EDGE, 0.86);
     if (!smaller) return { file, thumb };
     const name = file.name.replace(/\.[^.]+$/, "") + ".jpg";

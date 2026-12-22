@@ -102,7 +102,9 @@ export function ChatApp() {
       const taken = filesRef.current.filter((file) => file.status !== "error").length;
       const error = !kind
         ? UNSUPPORTED
-        : taken >= MAX_FILES_PER_MESSAGE
+        : original.size > MAX_FILE_BYTES
+          ? TOO_LARGE
+          : taken >= MAX_FILES_PER_MESSAGE
           ? `You can send up to ${MAX_FILES_PER_MESSAGE} files at a time.`
           : null;
       if (error || !kind) {
@@ -112,8 +114,12 @@ export function ChatApp() {
       changeFiles((files) => [...files, { ...base, kind, status: "uploading" }]);
       void (async () => {
         const { file, thumb } = kind === "image" ? await prepareImage(original) : { file: original, thumb: undefined };
+        const onProgress = (progress: number) =>
+          changeFiles((files) => files.map((item) => (item.id === id ? { ...item, progress } : item)));
         const result =
-          file.size > MAX_FILE_BYTES ? TOO_LARGE : await upload(new File([file], base.name, { type: file.type }));
+          file.size > MAX_FILE_BYTES
+            ? TOO_LARGE
+            : await upload(new File([file], base.name, { type: file.type }), onProgress);
         // Ignore the result if the file was removed while it uploaded.
         changeFiles((files) =>
           files.map((item) =>
@@ -121,7 +127,7 @@ export function ChatApp() {
               ? item
               : typeof result === "string"
                 ? { ...item, thumb, status: "error", error: result }
-                : { ...item, thumb, size: file.size, kind: result.kind, fileId: result.fileId, status: "ready" },
+                : { ...item, thumb, size: file.size, kind: result.kind, fileId: result.fileId, status: "ready", progress: undefined },
           ),
         );
       })();

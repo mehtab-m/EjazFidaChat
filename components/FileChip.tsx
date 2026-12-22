@@ -11,12 +11,14 @@ export type PendingFile = {
   thumb?: string;
   fileId?: string;
   error?: string;
+  /** Percent sent so far, shown for large files. */
+  progress?: number;
 };
 
 const KIND_LABEL: Record<AttachmentKind, string> = { image: "Image", pdf: "PDF", text: "Text" };
 
 type Props = {
-  file: Pick<PendingFile, "name" | "size" | "kind" | "thumb"> & Partial<Pick<PendingFile, "status" | "error">>;
+  file: Pick<PendingFile, "name" | "size" | "kind" | "thumb"> & Partial<Pick<PendingFile, "status" | "error" | "progress">>;
   onRemove?: () => void;
 };
 
@@ -24,7 +26,11 @@ export function FileChip({ file, onRemove }: Props) {
   const status = file.status ?? "ready";
   const meta =
     status === "uploading"
-      ? "Uploading…"
+      ? file.progress === undefined
+        ? "Uploading…"
+        : file.progress >= 100
+          ? "Getting it ready…"
+          : `Uploading… ${file.progress}%`
       : status === "error"
         ? file.error
         : [file.kind && KIND_LABEL[file.kind], formatSize(file.size)].filter(Boolean).join(" · ");

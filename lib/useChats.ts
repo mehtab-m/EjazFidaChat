@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { blobPathFor, DIRECT_UPLOAD_BYTES } from "./files";
 import { CHATS_KEY, loadChats, loadPin, saveChats, savePin } from "./storage";
 import type { Attachment, AttachmentKind, Conversation, Message, StreamEvent } from "./types";
 
@@ -239,25 +240,63 @@ export function useChats() {
   );
 
   /** Stores a file with the AI provider. Resolves to its ID, or to an error message. */
-  const upload = useCallback(async (file: File): Promise<{ fileId: string; kind: AttachmentKind } | string> => {
-    const form = new FormData();
-    form.append("pin", pin.current);
-    form.append("file", file);
-    try {
-      const response = await fetch("/api/upload", { method: "POST", body: form });
-      const result = await response.json().catch(() => ({}));
-      if (response.ok && result.fileId) return result;
-      if (response.status === 401) {
+  const upload = useCallback(
+    async (
+      file: File,
+      onProgress?: (percent: number) => void,
+    ): Promise<{ fileId: string; kind: AttachmentKind } | string> => {
+      const signOut = () => {
         pin.current = "";
         savePin("");
         setLocked(true);
+      };
+      const post = async (url: string, body: BodyInit, json = false) => {
+        const response = await fetch(url, {
+          method: "POST",
+          body,
+          ...(json ? { headers: { "content-type": "application/json" } } : {}),
+        });
+        const result = await response.json().catch(() => ({}));
+        if (response.status === 401) signOut();
+        return { ok: response.ok, result };
+      };
+
+      try {
+        // Vercel refuses requests over 4.5 MB, so smaller files go through the app.
+        if (file.size <= DIRECT_UPLOAD_BYTES) {
+          const form = new FormData();
+          form.append("pin", pin.current);
+          form.append("file", file);
+          const { ok, result } = await post("/api/upload", form);
+          if (ok && result.fileId) return result;
+          return result.message ?? "The file couldn't be uploaded. Try again.";
+        }
+
+        // Larger files go from the browser straight to Blob storage, then on to Claude.
+        const check = await post("/api/upload/blob", JSON.stringify({ type: "parley.check", pin: pin.current }), true);
+        if (!check.ok) return check.result.message ?? "The file couldn't be uploaded. Try again.";
+
+        const { uploadPresigned } = await import("@vercel/blob/client");
+        const stored = await uploadPresigned(blobPathFor(file.name), file, {
+          access: "private",
+          handleUploadUrl: "/api/upload/blob",
+          clientPayload: pin.current,
+          contentType: file.type || undefined,
+          onUploadProgress: ({ percentage }) => onProgress?.(Math.round(percentage)),
+        });
+        const { ok, result } = await post(
+          "/api/upload/finish",
+          JSON.stringify({ pin: pin.current, url: stored.url, name: file.name }),
+          true,
+        );
+        if (ok && result.fileId) return result;
+        return result.message ?? "The file couldn't be uploaded. Try again.";
+      } catch {
+        return "The file couldn't be uploaded. Check your internet and try again.";
       }
-      if (response.status === 413 && !result.message) return "This file is too large. Use a file under 4 MB.";
-      return result.message ?? "The file couldn't be uploaded. Try again.";
-    } catch {
-      return "The file couldn't be uploaded. Check your internet and try again.";
-    }
-  }, []);
+    },
+    [],
+  );
 
   /** Resolves to an error message, or null when the PIN was right. */
   const unlock = useCallback(async (value: string): Promise<string | null> => {

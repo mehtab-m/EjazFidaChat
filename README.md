@@ -26,7 +26,15 @@ Chats stay in the browser they were written in. They come back on the same devic
 
 ## Files
 
-With a Claude key, you can add images (JPG, PNG, GIF, WebP), PDFs and text or code files up to 4 MB each, 5 per message. Use the paperclip, drag them in, or paste an image. Files are stored in your Anthropic account and delete themselves after 30 days. File uploads don't work with OpenAI or Gemini keys.
+With a Claude key, you can add images (JPG, PNG, GIF, WebP), PDFs and text or code files up to 10 MB each, 5 per message. Use the paperclip, drag them in, or paste an image. Files are stored in your Anthropic account and delete themselves after 30 days. File uploads don't work with OpenAI or Gemini keys.
+
+Vercel refuses uploads over 4.5 MB, so files over 4 MB go through Vercel Blob storage first. To turn that on:
+
+1. In your Vercel project, open the **Storage** tab and choose **Create Database > Blob**.
+2. Set access to **Private**, then connect the store to this project.
+3. Redeploy.
+
+Each file is deleted from Blob as soon as Claude has it. Without a Blob store, files up to 4 MB still work. Larger files show a message asking you to connect a Blob store.
 
 ## Run it on your computer
 

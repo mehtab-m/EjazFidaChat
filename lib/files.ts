@@ -1,7 +1,14 @@
 import type { AttachmentKind } from "./types";
 
-/** Vercel refuses requests over 4.5 MB, so each file must stay under this. */
-export const MAX_FILE_BYTES = 4 * 1024 * 1024;
+/** The largest file Parley takes. */
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+/**
+ * Vercel refuses requests over 4.5 MB. Files up to this size go through the app;
+ * larger ones go straight from the browser to Vercel Blob storage.
+ */
+export const DIRECT_UPLOAD_BYTES = 4 * 1024 * 1024;
+/** Folder in Blob storage for files on their way to Claude. */
+export const BLOB_FOLDER = "uploads/";
 export const MAX_FILES_PER_MESSAGE = 5;
 
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
@@ -31,7 +38,13 @@ export function kindOf(name: string, type: string): AttachmentKind | null {
 export const UNSUPPORTED =
   "This file type can't be read. Use an image (JPG, PNG, GIF, WebP), a PDF or a text file.";
 
-export const TOO_LARGE = "This file is over 4 MB. Use a smaller file.";
+export const TOO_LARGE = "This file is over 10 MB. Use a smaller file.";
+
+/** A storage name made of safe characters, keeping the extension. */
+export function blobPathFor(name: string) {
+  const clean = name.normalize("NFKD").replace(/[^\w.-]+/g, "-").replace(/^-+|-+$/g, "").slice(-120);
+  return BLOB_FOLDER + (clean || "file");
+}
 
 export function formatSize(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;

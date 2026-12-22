@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.23.0",
+    "@vercel/blob": "^3.0.1",
     "next": "^16.5.3",
     "openai": "^7.80.0",
     "react": "^19.3.1",
