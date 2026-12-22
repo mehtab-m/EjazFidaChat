@@ -24,6 +24,10 @@ Without `ACCESS_PIN`, anyone with the link can chat and use your API credit.
 
 Chats stay in the browser they were written in. They come back on the same device, in the same browser, at the same link. They are lost if browser data is cleared or a private window is closed.
 
+## Files
+
+With a Claude key, you can add images (JPG, PNG, GIF, WebP), PDFs and text or code files up to 4 MB each, 5 per message. Use the paperclip, drag them in, or paste an image. Files are stored in your Anthropic account and delete themselves after 30 days. File uploads don't work with OpenAI or Gemini keys.
+
 ## Run it on your computer
 
 Copy `.env.example` to `.env.local`, fill in a key, then:

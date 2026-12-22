@@ -1,9 +1,10 @@
 import Anthropic from "@anthropic-ai/sdk";
+import type { BetaContentBlockParam } from "@anthropic-ai/sdk/resources/beta/messages/messages";
 import OpenAI from "openai";
 import { SYSTEM_PROMPT } from "./config";
-import type { Role } from "./types";
+import type { Attachment, Role } from "./types";
 
-export type ChatTurn = { role: Role; content: string };
+export type ChatTurn = { role: Role; content: string; attachments?: Pick<Attachment, "fileId" | "kind" | "name">[] };
 
 /** Yields the reply as it is written. Returns a note if the reply ended early. */
 type Reply = AsyncGenerator<string, string | undefined>;
@@ -11,7 +12,20 @@ type Reply = AsyncGenerator<string, string | undefined>;
 const TOO_LONG = "The reply reached its length limit. Ask it to continue.";
 const DECLINED = "The AI declined to answer this. Try asking in a different way.";
 
+class FilesNeedClaude extends Error {}
+
 const env = (name: string) => process.env[name]?.trim() || undefined;
+
+function toClaudeContent({ content, attachments }: ChatTurn): string | BetaContentBlockParam[] {
+  if (!attachments?.length) return content;
+  const blocks: BetaContentBlockParam[] = attachments.map(({ fileId, kind, name }) =>
+    kind === "image"
+      ? { type: "image", source: { type: "file", file_id: fileId } }
+      : { type: "document", source: { type: "file", file_id: fileId }, title: name },
+  );
+  if (content.trim()) blocks.push({ type: "text", text: content });
+  return blocks;
+}
 
 async function* askClaude(apiKey: string, turns: ChatTurn[], signal: AbortSignal): Reply {
   const client = new Anthropic({ apiKey });
@@ -20,7 +34,7 @@ async function* askClaude(apiKey: string, turns: ChatTurn[], signal: AbortSignal
       model: env("AI_MODEL") ?? "claude-opus-5-5",
       max_tokens: 32000,
       system: SYSTEM_PROMPT,
-      messages: turns,
+      messages: turns.map((turn) => ({ role: turn.role, content: toClaudeContent(turn) })),
       cache_control: { type: "ephemeral" },
       // If a safety filter declines, the API retries on another Claude model.
       betas: ["server-side-fallback-2026-07-01"],
@@ -39,8 +53,16 @@ async function* askClaude(apiKey: string, turns: ChatTurn[], signal: AbortSignal
 }
 
 async function* askOpenAI(client: OpenAI, model: string, turns: ChatTurn[], signal: AbortSignal): Reply {
+  if (turns.some((turn) => turn.attachments?.length)) throw new FilesNeedClaude();
   const stream = await client.chat.completions.create(
-    { model, stream: true, messages: [{ role: "system", content: SYSTEM_PROMPT }, ...turns] },
+    {
+      model,
+      stream: true,
+      messages: [
+        { role: "system", content: SYSTEM_PROMPT },
+        ...turns.map(({ role, content }) => ({ role, content })),
+      ],
+    },
     { signal },
   );
   let finish: string | null = null;
@@ -76,6 +98,7 @@ export function askAI(turns: ChatTurn[], signal: AbortSignal): Reply | null {
 
 /** Turns a provider error into something the person chatting can act on. */
 export function describeError(error: unknown): string {
+  if (error instanceof FilesNeedClaude) return "Files need a Claude API key. Start a new chat without files.";
   if (error instanceof Anthropic.APIConnectionError || error instanceof OpenAI.APIConnectionError) {
     return "Couldn't reach the AI service. Check your connection and try again.";
   }
@@ -85,11 +108,14 @@ export function describeError(error: unknown): string {
       return "The API account is out of credit. Add credit with the AI provider, then try again.";
     }
     if (status === 401 || status === 403) return "The API key was rejected. Check the key in the Vercel settings, then redeploy.";
+    if ((status === 400 || status === 404) && /file/i.test(error.message)) {
+      return "A file in this chat has expired or can't be read. Start a new chat and add it again.";
+    }
     if (status === 404) return "The AI model wasn't found. Check AI_MODEL in the Vercel settings.";
     if (status === 413) return "This chat is too long. Start a new chat to continue.";
     if (status === 429) return "Too many requests right now. Wait a minute and try again.";
     if (status === 529 || (status && status >= 500)) return "The AI service is busy. Try again in a moment.";
-    if (status === 400 && /too long|context/i.test(error.message)) {
+    if (status === 400 && /too long|context|too large/i.test(error.message)) {
       return "This chat is too long. Start a new chat to continue.";
     }
   }

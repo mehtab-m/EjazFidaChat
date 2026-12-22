@@ -1,9 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type DragEvent } from "react";
 import { APP_NAME, STARTERS, USER_NAME } from "@/lib/config";
-import { useChats } from "@/lib/useChats";
+import { kindOf, MAX_FILE_BYTES, MAX_FILES_PER_MESSAGE, TOO_LARGE, UNSUPPORTED } from "@/lib/files";
+import { prepareImage } from "@/lib/prepareFile";
+import type { Attachment } from "@/lib/types";
+import { newId, useChats } from "@/lib/useChats";
 import { Composer } from "./Composer";
+import type { PendingFile } from "./FileChip";
 import { DownIcon, PanelIcon, PlusIcon } from "./Icons";
 import { Mark } from "./Mark";
 import { MessageView } from "./MessageView";
@@ -19,8 +23,13 @@ function greeting() {
 }
 
 export function ChatApp() {
-  const { ready, locked, saveFailed, chats, active, open, send, retry, stop, rename, remove, unlock } = useChats();
+  const { ready, locked, saveFailed, chats, active, open, send, retry, stop, rename, remove, unlock, upload } =
+    useChats();
   const [draft, setDraft] = useState("");
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const dragDepth = useRef(0);
+  const filesRef = useRef<PendingFile[]>([]);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [dark, setDark] = useState(false);
   const [atBottom, setAtBottom] = useState(true);
@@ -80,12 +89,84 @@ export function ChatApp() {
     else focusInput();
   };
 
+  const changeFiles = (change: (files: PendingFile[]) => PendingFile[]) => {
+    filesRef.current = change(filesRef.current);
+    setFiles(filesRef.current);
+  };
+
+  const addFiles = (added: File[]) => {
+    for (const original of added) {
+      const id = newId();
+      const base = { id, name: original.name || "Pasted image", size: original.size };
+      const kind = kindOf(original.name, original.type);
+      const taken = filesRef.current.filter((file) => file.status !== "error").length;
+      const error = !kind
+        ? UNSUPPORTED
+        : taken >= MAX_FILES_PER_MESSAGE
+          ? `You can send up to ${MAX_FILES_PER_MESSAGE} files at a time.`
+          : null;
+      if (error || !kind) {
+        changeFiles((files) => [...files, { ...base, status: "error", error: error ?? UNSUPPORTED }]);
+        continue;
+      }
+      changeFiles((files) => [...files, { ...base, kind, status: "uploading" }]);
+      void (async () => {
+        const { file, thumb } = kind === "image" ? await prepareImage(original) : { file: original, thumb: undefined };
+        const result =
+          file.size > MAX_FILE_BYTES ? TOO_LARGE : await upload(new File([file], base.name, { type: file.type }));
+        // Ignore the result if the file was removed while it uploaded.
+        changeFiles((files) =>
+          files.map((item) =>
+            item.id !== id
+              ? item
+              : typeof result === "string"
+                ? { ...item, thumb, status: "error", error: result }
+                : { ...item, thumb, size: file.size, kind: result.kind, fileId: result.fileId, status: "ready" },
+          ),
+        );
+      })();
+    }
+  };
+
   const submit = () => {
-    if (!draft.trim()) return;
-    send(draft);
+    const ready = filesRef.current.filter((file) => file.status === "ready" && file.fileId);
+    if (!draft.trim() && ready.length === 0) return;
+    const attachments: Attachment[] = ready.map(({ fileId, name, kind, size, thumb }) => ({
+      fileId: fileId!,
+      name,
+      kind: kind!,
+      size,
+      ...(thumb ? { thumb } : {}),
+    }));
+    send(draft, attachments);
     setDraft("");
+    changeFiles(() => []);
     toBottom();
     if (!isNarrow()) focusInput();
+  };
+
+  const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes("Files");
+  const dropHandlers = {
+    onDragEnter: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      dragDepth.current += 1;
+      setDragging(true);
+    },
+    onDragOver: (event: DragEvent) => {
+      if (hasFiles(event)) event.preventDefault();
+    },
+    onDragLeave: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    },
+    onDrop: (event: DragEvent) => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      dragDepth.current = 0;
+      setDragging(false);
+      addFiles([...event.dataTransfer.files]);
+    },
   };
 
   const fillStarter = (prompt: string) => {
@@ -112,7 +193,17 @@ export function ChatApp() {
   if (locked) return <PinGate onUnlock={unlock} />;
 
   const composer = (
-    <Composer inputRef={input} value={draft} onChange={setDraft} onSend={submit} onStop={stop} writing={writing} />
+    <Composer
+      inputRef={input}
+      value={draft}
+      onChange={setDraft}
+      files={files}
+      onAddFiles={addFiles}
+      onRemoveFile={(id) => changeFiles((current) => current.filter((file) => file.id !== id))}
+      onSend={submit}
+      onStop={stop}
+      writing={writing}
+    />
   );
 
   return (
@@ -133,7 +224,12 @@ export function ChatApp() {
         </>
       )}
 
-      <main className="stage">
+      <main className="stage" {...dropHandlers}>
+        {dragging && (
+          <div className="drop-zone" aria-hidden="true">
+            <p>Drop files to add them</p>
+          </div>
+        )}
         <header className="topbar">
           {!sidebarOpen && (
             <button type="button" className="icon-button" onClick={() => setSidebarOpen(true)} aria-label="Show chats" title="Show chats">

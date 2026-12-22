@@ -72,7 +72,7 @@ ul { padding: 0; list-style: none; }
 /* Frame */
 .app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); height: 100dvh; }
 .app.with-sidebar { grid-template-columns: 272px minmax(0, 1fr); }
-.stage { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+.stage { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .scrim { display: none; }
 
 .topbar { display: flex; flex: none; align-items: center; gap: 8px; min-height: 56px; padding: 8px 16px; }
@@ -121,18 +121,39 @@ ul { padding: 0; list-style: none; }
 .starters button:hover { color: var(--ink); }
 
 /* Composer */
-.composer { display: flex; align-items: flex-end; gap: 8px; padding: 9px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
+.composer { padding: 9px; border: 1px solid var(--line); border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); }
 .composer:focus-within { border-color: var(--plum); }
-.composer textarea { flex: 1; min-width: 0; max-height: 38dvh; padding: 8px 6px 8px 12px; border: 0; outline: 0; background: none; line-height: 1.5; resize: none; }
+.composer-row { display: flex; align-items: flex-end; gap: 4px; }
+.composer textarea { flex: 1; min-width: 0; max-height: 38dvh; padding: 8px 6px; border: 0; outline: 0; background: none; line-height: 1.5; resize: none; }
 .composer textarea::placeholder { color: var(--muted); opacity: 1; }
+.attach { width: 40px; height: 40px; border-radius: 14px; }
 .send { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 14px; background: var(--plum); color: var(--on-plum); }
 .send:hover { background: var(--plum-hover); }
 .send:disabled { background: var(--hover); color: var(--muted); }
 
+/* Files */
+.tray { display: flex; flex-wrap: wrap; gap: 8px; padding: 2px 2px 10px; }
+.chip { display: flex; align-items: center; gap: 10px; max-width: min(100%, 290px); min-height: 52px; padding: 6px 6px 6px 6px; border: 1px solid var(--line); border-radius: 14px; background: var(--ground); }
+.chip.error { max-width: 100%; border-color: var(--error); }
+.chip.uploading { opacity: 0.75; }
+.chip-thumb { flex: none; width: 40px; height: 40px; border-radius: 9px; object-fit: cover; }
+.chip-icon { display: grid; flex: none; place-items: center; width: 40px; height: 40px; border-radius: 9px; background: var(--hover); color: var(--plum); }
+.chip-text { display: flex; flex-direction: column; min-width: 0; line-height: 1.3; }
+.chip-name { overflow: hidden; font-size: 0.88rem; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.chip-meta { color: var(--muted); font-size: 0.8rem; }
+.chip.error .chip-meta { color: var(--error); }
+.chip-remove { display: grid; flex: none; place-items: center; width: 30px; height: 30px; margin-left: auto; border-radius: 9px; color: var(--muted); }
+.chip-remove:hover { background: var(--hover); color: var(--ink); }
+.sent-files { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; max-width: min(85%, 560px); }
+.sent-files .chip { background: var(--surface); }
+.sent-image { display: block; width: 120px; height: 120px; border-radius: 14px; object-fit: cover; }
+.drop-zone { position: absolute; inset: 10px; z-index: 1; display: grid; place-items: center; border: 2px dashed var(--plum); border-radius: 22px; background: color-mix(in srgb, var(--ground) 88%, transparent); pointer-events: none; }
+.drop-zone p { font: 600 1.4rem/1.2 var(--font-display), sans-serif; }
+
 /* Conversation */
 .scroller { flex: 1; min-height: 0; overflow-y: auto; scrollbar-gutter: stable both-edges; }
 .thread { display: flex; flex-direction: column; gap: 30px; width: min(100%, 800px); margin: 0 auto; padding: 16px 20px 40px; }
-.from-you { display: flex; justify-content: flex-end; }
+.from-you { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .bubble { max-width: min(85%, 560px); padding: 11px 17px; border-radius: 20px 20px 5px 20px; background: #4b2e63; color: #fff; white-space: pre-wrap; overflow-wrap: anywhere; }
 .from-ai { display: grid; grid-template-columns: 26px minmax(0, 1fr); gap: 16px; }
 .waiting { color: var(--muted); }

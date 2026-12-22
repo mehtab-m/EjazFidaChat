@@ -2,11 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHATS_KEY, loadChats, loadPin, saveChats, savePin } from "./storage";
-import type { Conversation, Message, StreamEvent } from "./types";
+import type { Attachment, AttachmentKind, Conversation, Message, StreamEvent } from "./types";
 
 const SAVE_EVERY_MS = 400;
 
-const newId = () =>
+export const newId = () =>
   typeof crypto.randomUUID === "function"
     ? crypto.randomUUID()
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
@@ -120,8 +120,12 @@ export function useChats() {
           body: JSON.stringify({
             pin: pin.current,
             messages: history
-              .filter((message) => message.content.trim())
-              .map(({ role, content }) => ({ role, content })),
+              .filter((message) => message.content.trim() || message.attachments?.length)
+              .map(({ role, content, attachments }) => ({
+                role,
+                content,
+                attachments: attachments?.map(({ fileId, kind, name }) => ({ fileId, kind, name })),
+              })),
           }),
         });
 
@@ -174,15 +178,21 @@ export function useChats() {
   );
 
   const send = useCallback(
-    (text: string) => {
+    (text: string, attachments: Attachment[] = []) => {
       const content = text.trim();
-      if (!content || (activeId && running.current.has(activeId))) return;
-      const question: Message = { id: newId(), role: "user", content, status: "done" };
+      if ((!content && !attachments.length) || (activeId && running.current.has(activeId))) return;
+      const question: Message = {
+        id: newId(),
+        role: "user",
+        content,
+        status: "done",
+        ...(attachments.length ? { attachments } : {}),
+      };
       const reply = blankReply();
       const existing = latest.current.find((chat) => chat.id === activeId);
       const chat: Conversation = {
         id: existing?.id ?? newId(),
-        title: existing?.title ?? titleFrom(content),
+        title: existing?.title ?? titleFrom(content || attachments[0].name),
         updatedAt: Date.now(),
         messages: [...(existing?.messages ?? []), question, reply],
       };
@@ -228,6 +238,27 @@ export function useChats() {
     [update],
   );
 
+  /** Stores a file with the AI provider. Resolves to its ID, or to an error message. */
+  const upload = useCallback(async (file: File): Promise<{ fileId: string; kind: AttachmentKind } | string> => {
+    const form = new FormData();
+    form.append("pin", pin.current);
+    form.append("file", file);
+    try {
+      const response = await fetch("/api/upload", { method: "POST", body: form });
+      const result = await response.json().catch(() => ({}));
+      if (response.ok && result.fileId) return result;
+      if (response.status === 401) {
+        pin.current = "";
+        savePin("");
+        setLocked(true);
+      }
+      if (response.status === 413 && !result.message) return "This file is too large. Use a file under 4 MB.";
+      return result.message ?? "The file couldn't be uploaded. Try again.";
+    } catch {
+      return "The file couldn't be uploaded. Check your internet and try again.";
+    }
+  }, []);
+
   /** Resolves to an error message, or null when the PIN was right. */
   const unlock = useCallback(async (value: string): Promise<string | null> => {
     try {
@@ -260,5 +291,6 @@ export function useChats() {
     rename,
     remove,
     unlock,
+    upload,
   };
 }

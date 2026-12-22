@@ -1,4 +1,5 @@
 import { pinIsValid } from "@/lib/access";
+import { MAX_FILES_PER_MESSAGE } from "@/lib/files";
 import { askAI, describeError, type ChatTurn } from "@/lib/providers";
 import type { StreamEvent } from "@/lib/types";
 
@@ -9,13 +10,29 @@ const MAX_CHARACTERS = 400_000;
 
 const fail = (status: number, message: string) => Response.json({ message }, { status });
 
+const KINDS = ["image", "pdf", "text"];
+
+function readAttachments(value: unknown): ChatTurn["attachments"] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > MAX_FILES_PER_MESSAGE) return null;
+  const attachments: NonNullable<ChatTurn["attachments"]> = [];
+  for (const item of value) {
+    if (typeof item?.fileId !== "string" || !/^file_[\w-]{1,120}$/.test(item.fileId)) return null;
+    if (!KINDS.includes(item.kind) || typeof item.name !== "string") return null;
+    attachments.push({ fileId: item.fileId, kind: item.kind, name: item.name.slice(0, 200) });
+  }
+  return attachments;
+}
+
 function readTurns(value: unknown): ChatTurn[] | null {
   if (!Array.isArray(value) || value.length === 0) return null;
   const turns: ChatTurn[] = [];
   for (const item of value) {
     if (item?.role !== "user" && item?.role !== "assistant") return null;
-    if (typeof item.content !== "string" || !item.content.trim()) return null;
-    turns.push({ role: item.role, content: item.content });
+    if (typeof item.content !== "string") return null;
+    const attachments = item.role === "user" ? readAttachments(item.attachments) : [];
+    if (!attachments || (!item.content.trim() && attachments.length === 0)) return null;
+    turns.push({ role: item.role, content: item.content, attachments });
   }
   return turns[0].role === "user" && turns.at(-1)?.role === "user" ? turns : null;
 }

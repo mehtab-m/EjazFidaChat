@@ -3,6 +3,7 @@
 import { memo } from "react";
 import type { Message } from "@/lib/types";
 import { CopyButton } from "./CopyButton";
+import { FileChip } from "./FileChip";
 import { RetryIcon } from "./Icons";
 import { Mark } from "./Mark";
 import { Markdown } from "./Markdown";
@@ -13,7 +14,18 @@ export const MessageView = memo(function MessageView({ message, isLast, onRetry 
   if (message.role === "user") {
     return (
       <article className="message from-you" aria-label="You">
-        <div className="bubble">{message.content}</div>
+        {message.attachments && (
+          <ul className="sent-files" aria-label="Files sent">
+            {message.attachments.map((file) =>
+              file.kind === "image" && file.thumb ? (
+                <li key={file.fileId}><img className="sent-image" src={file.thumb} alt={file.name} title={file.name} /></li>
+              ) : (
+                <FileChip key={file.fileId} file={file} />
+              ),
+            )}
+          </ul>
+        )}
+        {message.content && <div className="bubble">{message.content}</div>}
       </article>
     );
   }
